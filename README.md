@@ -136,7 +136,7 @@ In all cases, a PR with merge conflicts will not be auto-merged.
 * Create labels in your repository of `merge after tests and approval`, `merge after tests` and `merge immediately`
 
 ### Auto-complete linked tasks
-At Asana, pull requests often have corresponding Asana tasks that can be completed when the pull request merges. With this feature enabled, setting a Github label of `complete tasks on merge` on a PR will automatically complete any linked Asana tasks. Asana tasks can be linked by adding their URLs to a line under the string `Asana tasks:` in the PR description, as demonstrated below:
+At Asana, pull requests often have corresponding Asana tasks that can be completed when the pull request merges. With this feature enabled, setting a Github label of `complete tasks on merge` on a PR will automatically complete any linked Asana tasks. Asana tasks can be linked on the `Asana tasks:` line or on lines directly below it in the PR description, as demonstrated below:
 ```
 Asana tasks:
 <task_to_complete_url> <another_task_to_complete_url>
