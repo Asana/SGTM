@@ -71,8 +71,11 @@ class SkipTeamTest(MockDynamoDbTestCase):
         )
 
         get_mock.assert_called_once_with(ORG, self.team_slug)
-        members, _ = dynamodb_client.get_team_members(ORG, self.team_slug)
+        members, fetched_at = dynamodb_client.get_team_members(ORG, self.team_slug)
         self.assertEqual(members, ["alice", "bob"])
+        self.assertLess(
+            int(time.time()) - fetched_at, github_controller._TEAM_STORED_FRESH_SECONDS
+        )
 
     @patch.object(github_graphql_client, "get_team_members")
     def test_uses_stale_stored_list_when_github_fails(self, get_mock):
@@ -110,6 +113,73 @@ class SkipTeamTest(MockDynamoDbTestCase):
         self.assertFalse(
             github_controller._should_skip_task_creation(self._pull_request("alice"))
         )
+
+        get_mock.assert_called_once_with(ORG, self.team_slug)
+        self.assertIsNone(dynamodb_client.get_team_members(ORG, self.team_slug))
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_empty_github_response_does_not_replace_stored_list(self, get_mock):
+        self._store(["alice"], age_seconds=STALE_AGE)
+        get_mock.return_value = []
+
+        self.assertTrue(
+            github_controller._should_skip_task_creation(self._pull_request("alice"))
+        )
+
+        members, _ = dynamodb_client.get_team_members(ORG, self.team_slug)
+        self.assertEqual(members, ["alice"])
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_falls_back_to_github_when_dynamodb_read_fails(self, get_mock):
+        get_mock.return_value = ["alice"]
+
+        with patch.object(
+            dynamodb_client, "get_team_members", side_effect=Exception("throttled")
+        ):
+            self.assertTrue(
+                github_controller._should_skip_task_creation(
+                    self._pull_request("alice")
+                )
+            )
+
+        get_mock.assert_called_once_with(ORG, self.team_slug)
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_skips_when_dynamodb_write_fails(self, get_mock):
+        get_mock.return_value = ["alice"]
+
+        with patch.object(
+            dynamodb_client, "put_team_members", side_effect=Exception("throttled")
+        ):
+            self.assertTrue(
+                github_controller._should_skip_task_creation(
+                    self._pull_request("alice")
+                )
+            )
+            self.assertTrue(
+                github_controller._should_skip_task_creation(
+                    self._pull_request("alice")
+                )
+            )
+
+        get_mock.assert_called_once_with(ORG, self.team_slug)
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_uses_stale_stored_list_when_lease_call_fails(self, get_mock):
+        self._store(["alice"], age_seconds=STALE_AGE)
+
+        with patch.object(
+            dynamodb_client,
+            "try_acquire_team_members_refresh_lease",
+            side_effect=Exception("throttled"),
+        ):
+            self.assertTrue(
+                github_controller._should_skip_task_creation(
+                    self._pull_request("alice")
+                )
+            )
+
+        get_mock.assert_not_called()
 
     @patch.object(github_graphql_client, "get_team_members")
     def test_memory_cache_avoids_dynamodb_on_repeat_lookups(self, get_mock):

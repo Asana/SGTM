@@ -35,14 +35,24 @@ def _get_skip_team_members(org: str, team_slug: str) -> List[str]:
 
 def _get_stored_or_refreshed_team_members(org: str, team_slug: str) -> List[str]:
     now = int(time.time())
-    stored = dynamodb_client.get_team_members(org, team_slug)
+    try:
+        stored = dynamodb_client.get_team_members(org, team_slug)
+    except Exception as e:
+        logger.warning(f"Failed to read stored {org}/{team_slug} team members: {e}")
+        stored = None
+
     if stored is not None:
         stored_members, fetched_at = stored
         if now - fetched_at < _TEAM_STORED_FRESH_SECONDS:
             return stored_members
-        if not dynamodb_client.try_acquire_team_members_refresh_lease(
-            org, team_slug, now, _TEAM_REFRESH_LEASE_SECONDS
-        ):
+        try:
+            lease_acquired = dynamodb_client.try_acquire_team_members_refresh_lease(
+                org, team_slug, now, _TEAM_REFRESH_LEASE_SECONDS
+            )
+        except Exception as e:
+            logger.warning(f"Failed to acquire {org}/{team_slug} refresh lease: {e}")
+            lease_acquired = False
+        if not lease_acquired:
             return stored_members
 
     try:
@@ -55,7 +65,18 @@ def _get_stored_or_refreshed_team_members(org: str, team_slug: str) -> List[str]
         )
         return stored[0]
 
-    dynamodb_client.put_team_members(org, team_slug, members, now)
+    if not members:
+        if stored is not None and stored[0]:
+            logger.warning(
+                f"GitHub returned no members for {org}/{team_slug}, using stored list"
+            )
+            return stored[0]
+        return members
+
+    try:
+        dynamodb_client.put_team_members(org, team_slug, members, now)
+    except Exception as e:
+        logger.warning(f"Failed to store {org}/{team_slug} team members: {e}")
     logger.info(f"Refreshed {len(members)} members for {org}/{team_slug}")
     return members
 
