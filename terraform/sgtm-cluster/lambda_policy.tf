@@ -53,6 +53,17 @@ data "aws_iam_policy_document" "sgtm_lambda" {
     ]
   }
 
+  statement {
+    sid = "DynamoDBSGTMCache"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+    ]
+    resources = [
+      var.dynamodb-sgtm-cache-arn,
+    ]
+  }
+
   ##################################################################################################
   ##### CloudWatch Logs Permissions
   ##################################################################################################

@@ -15,22 +15,48 @@ from src.config import (
 from src.github.models import Comment, PullRequest, Review
 from src.logger import logger
 
-_TEAM_CACHE_TTL_SECONDS = 300
+_TEAM_MEMORY_CACHE_TTL_SECONDS = 300
+_TEAM_STORED_FRESH_SECONDS = 900
+_TEAM_REFRESH_LEASE_SECONDS = 60
 
 _team_members_cache: Dict[str, Any] = {}
 
 
 def _get_skip_team_members(org: str, team_slug: str) -> List[str]:
     cache_key = f"{org}/{team_slug}"
-    now = time.monotonic()
     cached = _team_members_cache.get(cache_key)
-    if cached and (now - cached["ts"]) < _TEAM_CACHE_TTL_SECONDS:
-        logger.info(f"Using cached team members for {cache_key}")
+    if cached and (time.monotonic() - cached["ts"]) < _TEAM_MEMORY_CACHE_TTL_SECONDS:
         return cached["members"]
 
-    members = github_graphql_client.get_team_members(org, team_slug)
-    _team_members_cache[cache_key] = {"members": members, "ts": now}
-    logger.info(f"Fetched and cached {len(members)} members for {cache_key}")
+    members = _get_stored_or_refreshed_team_members(org, team_slug)
+    _team_members_cache[cache_key] = {"members": members, "ts": time.monotonic()}
+    return members
+
+
+def _get_stored_or_refreshed_team_members(org: str, team_slug: str) -> List[str]:
+    now = int(time.time())
+    stored = dynamodb_client.get_team_members(org, team_slug)
+    if stored is not None:
+        stored_members, fetched_at = stored
+        if now - fetched_at < _TEAM_STORED_FRESH_SECONDS:
+            return stored_members
+        if not dynamodb_client.try_acquire_team_members_refresh_lease(
+            org, team_slug, now, _TEAM_REFRESH_LEASE_SECONDS
+        ):
+            return stored_members
+
+    try:
+        members = github_graphql_client.get_team_members(org, team_slug)
+    except Exception as e:
+        if stored is None:
+            raise
+        logger.warning(
+            f"Failed to refresh {org}/{team_slug} team members, using stored list: {e}"
+        )
+        return stored[0]
+
+    dynamodb_client.put_team_members(org, team_slug, members, now)
+    logger.info(f"Refreshed {len(members)} members for {org}/{team_slug}")
     return members
 
 

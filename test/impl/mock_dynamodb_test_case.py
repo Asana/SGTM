@@ -6,7 +6,7 @@ or other external resources.
 import os
 import boto3  # type: ignore
 from moto import mock_dynamodb  # type: ignore
-from src.config import AWS_REGION, OBJECTS_TABLE, LOCK_TABLE
+from src.config import AWS_REGION, CACHE_TABLE, OBJECTS_TABLE, LOCK_TABLE
 from .base_test_case_class import BaseClass
 
 # "Mock" the AWS credentials as they can't be mocked in Botocore currently
@@ -82,6 +82,25 @@ class MockDynamoDbTestCase(BaseClass):
                     "AttributeName": "sort_key",
                     "KeyType": "RANGE",
                 },
+            ],
+            ProvisionedThroughput={
+                "ReadCapacityUnits": cls.READ_CAPACITY_UNITS,
+                "WriteCapacityUnits": cls.WRITE_CAPACITY_UNITS,
+            },
+        )
+        client.create_table(
+            AttributeDefinitions=[
+                {
+                    "AttributeName": "cache-key",
+                    "AttributeType": "S",
+                }
+            ],
+            TableName=CACHE_TABLE,
+            KeySchema=[
+                {
+                    "AttributeName": "cache-key",
+                    "KeyType": "HASH",
+                }
             ],
             ProvisionedThroughput={
                 "ReadCapacityUnits": cls.READ_CAPACITY_UNITS,

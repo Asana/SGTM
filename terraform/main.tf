@@ -51,6 +51,7 @@ module "sgtm-prod" {
   aws_region                = var.aws_region
   dynamodb-sgtm-lock-arn    = aws_dynamodb_table.sgtm-lock.arn
   dynamodb-sgtm-objects-arn = aws_dynamodb_table.sgtm-objects.arn
+  dynamodb-sgtm-cache-arn   = aws_dynamodb_table.sgtm-cache.arn
 
   # Github usernames to Asana GIDs mapping
   github_usernames_to_asana_gids_s3_path = var.github_usernames_to_asana_gids_s3_path
@@ -99,6 +100,7 @@ module "sgtm-staging" {
   aws_region                = var.aws_region
   dynamodb-sgtm-lock-arn    = aws_dynamodb_table.sgtm-lock.arn
   dynamodb-sgtm-objects-arn = aws_dynamodb_table.sgtm-objects.arn
+  dynamodb-sgtm-cache-arn   = aws_dynamodb_table.sgtm-cache.arn
 
   # Github usernames to Asana GIDs mapping
   github_usernames_to_asana_gids_s3_path = var.github_usernames_to_asana_gids_s3_path
@@ -188,6 +190,23 @@ resource "aws_dynamodb_table" "sgtm-objects" {
   # this resource
   lifecycle {
     prevent_destroy = true
+  }
+}
+
+resource "aws_dynamodb_table" "sgtm-cache" {
+  name           = "sgtm-cache"
+  read_capacity  = 5
+  write_capacity = 5
+  hash_key       = "cache-key"
+
+  attribute {
+    name = "cache-key"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "expires-at"
+    enabled        = true
   }
 }
 
