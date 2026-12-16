@@ -494,46 +494,103 @@ _review_action_to_text_map: Dict[ReviewState, str] = {
 }
 
 
-def get_linked_task_ids(pull_request: PullRequest) -> Set[str]:
-    """
-    Extracts linked task ids from the body of the PR.
-    We expect linked tasks to be in the description in a line under the line containing "Asana tasks:".
+_STANDALONE_HTML_COMMENT_RE = re.compile(
+    r"^[ \t]*(?:<!--(?:(?!-->).)*-->[ \t]*)+(?:\r?\n|$)",
+    re.DOTALL | re.MULTILINE,
+)
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_ASANA_TASKS_HEADER_RE = re.compile(
+    r"^(?:(?:#{1,6}\s+)?(?:\*\*|__)?)\s*Asana tasks?(?:\*\*|__)?\s*:(?:\*\*|__)?(.*)$",
+    re.IGNORECASE,
+)
+_URL_DELIMITERS_RE = re.compile(r'[<>()\[\]"\',`]')
+_ASANA_URL_RE = re.compile(r"(?:https?://)?app\.asana\.com\S+")
+_V1_URL_PREFIX_RE = re.compile(r"app\.asana\.com/1/")
+_V1_TASK_ID_RE = re.compile(r"/(?:task|ticket)/(\d+)")
+_V0_TASK_ID_RE = re.compile(r"app\.asana\.com/0/(?:\d+/)?(\d+)(?:/f)?/?$")
+_SGTM_SYNC_LINE_PREFIX = "Pull Request synchronized with"
 
-    :return: Returns a list of task ids.
-    """
-    body_lines = pull_request.body().splitlines()
-    curr_line = 0
-    task_ids = set()
-    seen_asana_tasks_line = False
-    invalid_urls = []
 
-    while curr_line < len(body_lines):
-        stripped_line = body_lines[curr_line].strip()
-        if stripped_line.startswith("Asana tasks:"):
-            seen_asana_tasks_line = True
-            curr_line += 1
-        elif seen_asana_tasks_line:
-            task_urls = stripped_line.split()
-            line_has_task_urls = False
-            for url in task_urls:
-                maybe_id = re.search("\d+(?!.*\d)", url)
-                if maybe_id is not None:
-                    line_has_task_urls = True
-                    task_ids.add(maybe_id.group())
+def _strip_html_comments(body: str) -> str:
+    # Remove comment-only lines completely so template comments (e.g. warning
+    # comments below `Asana tasks:`) don't become blank lines that end a section.
+    cleaned = _STANDALONE_HTML_COMMENT_RE.sub("", body)
+    return _HTML_COMMENT_RE.sub(
+        lambda match: "\n" * match.group(0).count("\n"),
+        cleaned,
+    )
+
+
+def _extract_asana_urls(text: str) -> List[str]:
+    sanitized = _URL_DELIMITERS_RE.sub(" ", text)
+    return [url.rstrip(".;") for url in _ASANA_URL_RE.findall(sanitized)]
+
+
+def _extract_task_id_from_asana_url(url: str) -> Optional[str]:
+    url_without_query = url.split("?", 1)[0].split("#", 1)[0]
+    if _V1_URL_PREFIX_RE.search(url_without_query):
+        match = _V1_TASK_ID_RE.search(url_without_query)
+        return match.group(1) if match else None
+    match = _V0_TASK_ID_RE.search(url_without_query)
+    return match.group(1) if match else None
+
+
+def _extract_asana_urls_from_pr_body(body: str) -> List[str]:
+    cleaned_body = _strip_html_comments(body)
+    task_urls: List[str] = []
+    in_asana_tasks_section = False
+    found_urls_in_section = False
+
+    for line in cleaned_body.splitlines():
+        stripped_line = line.strip()
+        header_match = _ASANA_TASKS_HEADER_RE.match(stripped_line)
+        if header_match:
+            in_asana_tasks_section = True
+            found_urls_in_section = False
+            header_rest = header_match.group(1).strip()
+            if header_rest:
+                header_urls = _extract_asana_urls(header_rest)
+                if header_urls:
+                    task_urls.extend(header_urls)
+                    found_urls_in_section = True
                 else:
-                    # URL found but doesn't contain a valid task ID
-                    if url.strip():  # Only collect non-empty strings
-                        invalid_urls.append(url)
+                    in_asana_tasks_section = False
+            continue
 
-            if line_has_task_urls:
-                curr_line += 1
-            else:
-                # no more task urls if the last one is not defined
-                break
+        if not in_asana_tasks_section:
+            continue
+
+        if not stripped_line:
+            if found_urls_in_section:
+                in_asana_tasks_section = False
+            continue
+
+        if stripped_line.startswith(_SGTM_SYNC_LINE_PREFIX):
+            in_asana_tasks_section = False
+            continue
+
+        line_urls = _extract_asana_urls(stripped_line)
+        if line_urls:
+            task_urls.extend(line_urls)
+            found_urls_in_section = True
         else:
-            curr_line += 1
+            in_asana_tasks_section = False
 
-    # Log warning for all improperly formatted URLs found in the entire PR body
+    return task_urls
+
+
+def get_linked_task_ids(pull_request: PullRequest) -> Set[str]:
+    """Extract Asana task IDs listed in `Asana tasks:` sections of a PR body."""
+    task_ids: Set[str] = set()
+    invalid_urls: List[str] = []
+
+    for url in _extract_asana_urls_from_pr_body(pull_request.body() or ""):
+        task_id = _extract_task_id_from_asana_url(url)
+        if task_id is not None:
+            task_ids.add(task_id)
+        else:
+            invalid_urls.append(url)
+
     if invalid_urls:
         logger.warning(
             f"Found improperly formatted Asana task URLs in PR body. "
