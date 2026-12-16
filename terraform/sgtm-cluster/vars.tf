@@ -14,6 +14,11 @@ variable "dynamodb-sgtm-objects-arn" {
   type        = string
 }
 
+variable "dynamodb-sgtm-cache-arn" {
+  description = "The ARN of the DynamoDB table to store values shared across SGTM Lambda containers"
+  type        = string
+}
+
 variable "s3_api_key_bucket_arn" {
   description = "The ARN of the S3 bucket to store API keys"
   type        = string

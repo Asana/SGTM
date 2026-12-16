@@ -1,7 +1,7 @@
 import boto3  # type: ignore
 from typing import TypedDict, List, Optional, Tuple
 
-from src.config import OBJECTS_TABLE, AWS_REGION
+from src.config import CACHE_TABLE, OBJECTS_TABLE, AWS_REGION
 from src.logger import logger
 
 
@@ -114,9 +114,81 @@ class DynamoDbClient(object):
         ]
         return self.bulk_insert_items_in_batches(OBJECTS_TABLE, items)
 
+    # CACHE TABLE
+
+    def get_team_members(
+        self, org: str, team_slug: str
+    ) -> Optional[Tuple[List[str], int]]:
+        response = self.client.get_item(
+            TableName=CACHE_TABLE,
+            Key={"cache-key": {"S": _team_members_key(org, team_slug)}},
+        )
+        item = response.get("Item")
+        if item is None:
+            return None
+        members = [member["S"] for member in item["members"]["L"]]
+        return members, int(item["fetched-at"]["N"])
+
+    def put_team_members(
+        self, org: str, team_slug: str, members: List[str], fetched_at: int
+    ):
+        self.client.put_item(
+            TableName=CACHE_TABLE,
+            Item={
+                "cache-key": {"S": _team_members_key(org, team_slug)},
+                "members": {"L": [{"S": member} for member in members]},
+                "fetched-at": {"N": str(fetched_at)},
+            },
+        )
+
+    def try_acquire_team_members_refresh_lease(
+        self, org: str, team_slug: str, now: int, lease_seconds: int
+    ) -> bool:
+        try:
+            self.client.put_item(
+                TableName=CACHE_TABLE,
+                Item={
+                    "cache-key": {"S": _team_members_refresh_lease_key(org, team_slug)},
+                    "expires-at": {"N": str(now + lease_seconds)},
+                },
+                ConditionExpression="attribute_not_exists(#key) OR #expires < :now",
+                ExpressionAttributeNames={
+                    "#key": "cache-key",
+                    "#expires": "expires-at",
+                },
+                ExpressionAttributeValues={":now": {"N": str(now)}},
+            )
+            return True
+        except self.client.exceptions.ConditionalCheckFailedException:
+            return False
+
     @staticmethod
     def _create_client():
         return boto3.client("dynamodb", region_name=AWS_REGION)
+
+
+def _team_members_key(org: str, team_slug: str) -> str:
+    return f"team-members/{org}/{team_slug}"
+
+
+def _team_members_refresh_lease_key(org: str, team_slug: str) -> str:
+    return f"team-members-refresh-lease/{org}/{team_slug}"
+
+
+def get_team_members(org: str, team_slug: str) -> Optional[Tuple[List[str], int]]:
+    return DynamoDbClient.singleton().get_team_members(org, team_slug)
+
+
+def put_team_members(org: str, team_slug: str, members: List[str], fetched_at: int):
+    DynamoDbClient.singleton().put_team_members(org, team_slug, members, fetched_at)
+
+
+def try_acquire_team_members_refresh_lease(
+    org: str, team_slug: str, now: int, lease_seconds: int
+) -> bool:
+    return DynamoDbClient.singleton().try_acquire_team_members_refresh_lease(
+        org, team_slug, now, lease_seconds
+    )
 
 
 def get_asana_id_from_github_node_id(gh_node_id: str) -> Optional[str]:

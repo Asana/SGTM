@@ -12,6 +12,7 @@ ENV = os.getenv("ENV", "dev")
 AWS_REGION = os.getenv("AWS_REGION")
 LOCK_TABLE = os.getenv("LOCK_TABLE", "sgtm-lock")
 OBJECTS_TABLE = os.getenv("OBJECTS_TABLE", "sgtm-objects")
+CACHE_TABLE = os.getenv("CACHE_TABLE", "sgtm-cache")
 GITHUB_USERNAMES_TO_ASANA_GIDS_S3_PATH = os.getenv(
     "GITHUB_USERNAMES_TO_ASANA_GIDS_S3_PATH",
 )
