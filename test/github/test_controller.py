@@ -41,6 +41,46 @@ class GithubControllerTest(MockDynamoDbTestCase):
 
     @patch.object(asana_controller, "update_task")
     @patch.object(asana_controller, "create_task")
+    def test_upsert_pull_request_keeps_syncing_existing_task_for_skip_team_author(
+        self,
+        create_task_mock,
+        update_task_mock,
+        _get_asana_domain_id_mock,
+    ):
+        pull_request = builder.pull_request().build()
+        existing_task_id = uuid4().hex
+        dynamodb_client.insert_github_node_to_asana_id_mapping(
+            pull_request.id(), existing_task_id
+        )
+
+        with patch.object(
+            github_controller, "_should_skip_task_creation", return_value=True
+        ):
+            github_controller.upsert_pull_request(pull_request)
+
+        create_task_mock.assert_not_called()
+        update_task_mock.assert_called_with(pull_request, existing_task_id, ANY)
+
+    @patch.object(asana_controller, "update_task")
+    @patch.object(asana_controller, "create_task")
+    def test_upsert_pull_request_creates_no_task_when_skipped(
+        self,
+        create_task_mock,
+        update_task_mock,
+        _get_asana_domain_id_mock,
+    ):
+        pull_request = builder.pull_request().build()
+
+        with patch.object(
+            github_controller, "_should_skip_task_creation", return_value=True
+        ):
+            github_controller.upsert_pull_request(pull_request)
+
+        create_task_mock.assert_not_called()
+        update_task_mock.assert_not_called()
+
+    @patch.object(asana_controller, "update_task")
+    @patch.object(asana_controller, "create_task")
     def test_upsert_pull_request_when_task_id_already_found_in_dynamodb(
         self,
         create_task_mock,

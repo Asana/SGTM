@@ -7,6 +7,7 @@ import src.github.logic as github_logic
 import src.github.client as github_client
 import src.github.graphql.client as github_graphql_client
 import src.aws.dynamodb_client as dynamodb_client
+import src.aws.s3_client as s3_client
 import src.aws.sqs_client as sqs_client
 from src.config import (
     SGTM_FEATURE__FOLLOWUP_REVIEW_GITHUB_USERS,
@@ -82,17 +83,28 @@ def _get_stored_or_refreshed_team_members(org: str, team_slug: str) -> List[str]
 
 
 def _should_skip_task_creation(pull_request: PullRequest) -> bool:
-    """Check if task creation should be skipped for this PR author.
+    """Check if a new task should be skipped for this PR.
 
-    Returns True only when SGTM_FEATURE__SKIP_TEAM_SLUG is configured and the
-    PR author is a member of that GitHub team.
+    Returns True only when SGTM_FEATURE__SKIP_TEAM_SLUG is configured, the PR
+    author is in that GitHub team, and so is everyone else on the PR who maps to
+    an Asana user. One person who has not opted out is enough to create the task.
     """
     if not SGTM_FEATURE__SKIP_TEAM_SLUG:
         return False
     try:
         org = pull_request.repository_owner_handle()
-        team_members = _get_skip_team_members(org, SGTM_FEATURE__SKIP_TEAM_SLUG)
-        return pull_request.author_handle() in team_members
+        team_members = set(_get_skip_team_members(org, SGTM_FEATURE__SKIP_TEAM_SLUG))
+        author = pull_request.author_handle()
+        if author not in team_members:
+            return False
+        others = set(github_logic.pull_request_participants(pull_request))
+        others.update(pull_request.reviewers())
+        others -= team_members
+        # Bots and other handles without an Asana mapping can't use SGTM, so they don't count.
+        return not any(
+            s3_client.get_asana_domain_user_id_from_github_handle(handle) is not None
+            for handle in others
+        )
     except Exception as e:
         logger.warning(
             f"Failed to check {SGTM_FEATURE__SKIP_TEAM_SLUG} team membership: {e}"
@@ -103,15 +115,15 @@ def _should_skip_task_creation(pull_request: PullRequest) -> bool:
 def upsert_pull_request(pull_request: PullRequest):
     pull_request_id = pull_request.id()
 
-    if _should_skip_task_creation(pull_request):
-        logger.info(
-            f"Skipping task creation for PR {pull_request_id} - author "
-            f"{pull_request.author_handle()} is in {SGTM_FEATURE__SKIP_TEAM_SLUG} team"
-        )
-        return
-
     task_id = dynamodb_client.get_asana_id_from_github_node_id(pull_request_id)
     if task_id is None:
+        if _should_skip_task_creation(pull_request):
+            logger.info(
+                f"Skipping task creation for PR {pull_request_id} - everyone on it "
+                f"is in the {SGTM_FEATURE__SKIP_TEAM_SLUG} team"
+            )
+            return
+
         task_id = asana_controller.create_task(pull_request.repository_id())
         if task_id is None:
             logger.error(f"Failed to create task for pull request {pull_request_id}.")

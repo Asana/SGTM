@@ -23,13 +23,24 @@ class SkipTeamTest(MockDynamoDbTestCase):
         slug_patcher.start()
         self.addCleanup(slug_patcher.stop)
 
-    def _pull_request(self, author: str):
+    def _pull_request(self, author: str, reviewers=(), reviews=()):
         return (
             builder.pull_request()
             .author(builder.user(author))
+            .requested_reviewers([builder.user(r) for r in reviewers])
+            .reviews([builder.review().author(builder.user(r)) for r in reviews])
             .repository_owner(ORG)
             .build()
         )
+
+    def _map_asana_users(self, handles):
+        patcher = patch(
+            "src.aws.s3_client.get_asana_domain_user_id_from_github_handle",
+            side_effect=lambda handle: "gid" if handle in handles else None,
+        )
+        mock = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mock
 
     def _store(self, members, age_seconds):
         dynamodb_client.put_team_members(
@@ -195,6 +206,75 @@ class SkipTeamTest(MockDynamoDbTestCase):
             stored_mock.assert_not_called()
 
         get_mock.assert_called_once()
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_does_not_skip_when_a_requested_reviewer_has_not_opted_out(self, get_mock):
+        get_mock.return_value = ["alice"]
+        self._map_asana_users({"alice", "bob"})
+
+        self.assertFalse(
+            github_controller._should_skip_task_creation(
+                self._pull_request("alice", reviewers=["bob"])
+            )
+        )
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_skips_when_everyone_on_the_pull_request_has_opted_out(self, get_mock):
+        get_mock.return_value = ["alice", "carol"]
+        self._map_asana_users({"alice", "carol"})
+
+        self.assertTrue(
+            github_controller._should_skip_task_creation(
+                self._pull_request("alice", reviewers=["carol"])
+            )
+        )
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_does_not_skip_when_someone_who_reviewed_has_not_opted_out(self, get_mock):
+        get_mock.return_value = ["alice"]
+        self._map_asana_users({"alice", "bob"})
+
+        self.assertFalse(
+            github_controller._should_skip_task_creation(
+                self._pull_request("alice", reviews=["bob"])
+            )
+        )
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_ignores_participants_without_an_asana_user(self, get_mock):
+        get_mock.return_value = ["alice"]
+        self._map_asana_users({"alice"})
+
+        self.assertTrue(
+            github_controller._should_skip_task_creation(
+                self._pull_request("alice", reviewers=["some-review-bot"])
+            )
+        )
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_does_not_look_up_asana_users_when_author_has_not_opted_out(self, get_mock):
+        get_mock.return_value = ["alice"]
+        s3_mock = self._map_asana_users(set())
+
+        self.assertFalse(
+            github_controller._should_skip_task_creation(
+                self._pull_request("bob", reviewers=["alice"])
+            )
+        )
+
+        s3_mock.assert_not_called()
+
+    @patch.object(github_graphql_client, "get_team_members")
+    def test_does_not_skip_when_asana_user_lookup_fails(self, get_mock):
+        get_mock.return_value = ["alice"]
+        s3_mock = self._map_asana_users(set())
+        s3_mock.side_effect = Exception("S3 unavailable")
+
+        self.assertFalse(
+            github_controller._should_skip_task_creation(
+                self._pull_request("alice", reviewers=["bob"])
+            )
+        )
 
     def test_refresh_lease_is_exclusive_until_it_expires(self):
         now = int(time.time())

@@ -184,6 +184,14 @@ SGTM can include a Graphite link alongside the GitHub PR link in Asana task desc
 **How to enable**:
 * Set an env variable of `TF_VAR_sgtm_feature__graphite_link_enabled` to `true`
 
+### Skip tasks for people who have opted out
+SGTM can skip creating tasks for people who have opted out of SGTM. Put the opted-out people in a Github team. SGTM does not create a task for a pull request when its author is in that team and so is everyone else on the pull request, meaning assignees, requested reviewers, reviewers, and people mentioned in the description. Handles with no Asana user mapping, such as bots, are ignored. If anyone on the pull request is not in the team, SGTM creates the task as usual. For example, an opted-out author's draft pull request gets no task until they request review from someone who has not opted out.
+
+SGTM checks this only when it would create a task. A pull request that already has a task keeps syncing. Team membership is cached for up to 15 minutes, so changes to the team take a little while to apply.
+
+**How to configure**:
+* Set an env variable of `TF_VAR_sgtm_feature__skip_team_slug` to the slug of the Github team
+
 ## Installing a Virtual Environment for Python
 
 We recommend using `pipenv` to manage your python environment for SGTM. We've checked in a `Pipfile` and `Pipfile.lock` to make this easier for you. If you have `pipenv` installed, `cd` into the SGTM directory, and run `pipenv install` to install all dependencies. If you don't have `pipenv` installed, you can install it via `pip install pipenv`.
