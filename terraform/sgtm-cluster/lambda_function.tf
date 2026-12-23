@@ -46,7 +46,8 @@ locals {
 
 resource "null_resource" "install_python_dependencies" {
   triggers = {
-    src_sha1 = sha1(join("", [for f in fileset(path.root, "../src/**") : filesha1(f)]))
+    # terragrunt writes .terragrunt-source-manifest files, which hold cache paths, into the copy
+    src_sha1 = sha1(join("", [for f in fileset(path.root, "../src/**") : filesha1(f) if basename(f) != ".terragrunt-source-manifest"]))
   }
 
   provisioner "local-exec" {
@@ -54,7 +55,7 @@ resource "null_resource" "install_python_dependencies" {
 
     environment = {
       source_code_path = "../src"
-      PIPENV_PIPFILE   = replace(path.cwd, "/terraform", "/Pipfile")
+      PIPENV_PIPFILE   = abspath("${path.cwd}/../Pipfile")
       function_name    = "sgtm"
       runtime          = var.lambda_runtime
       path_cwd         = path.cwd
@@ -69,6 +70,15 @@ data "archive_file" "create_dist_pkg" {
   source_dir  = "${path.cwd}/${local.dist_dir_name}"
   output_path = "build/pkg${local.cluster}/function.zip"
   type        = "zip"
+
+  lifecycle {
+    # The package is built on the machine that last applied, so a fresh checkout has none to zip.
+    # The id is unknown while a rebuild is pending, which defers this check until after the build.
+    precondition {
+      condition     = fileexists("${path.cwd}/${local.dist_dir_name}/src/handler.py") || null_resource.install_python_dependencies.id == ""
+      error_message = "The Lambda package has not been built on this machine. Apply once with -replace=module.sgtm-prod.null_resource.install_python_dependencies -replace=module.sgtm-staging.null_resource.install_python_dependencies to build it (keep only the module you are applying if you use --target)."
+    }
+  }
 }
 
 resource "aws_s3_object" "lambda_code_bundle" {
