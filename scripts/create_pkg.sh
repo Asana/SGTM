@@ -28,6 +28,8 @@ pipenv run pip install -r <(pipenv requirements) --platform manylinux2014_x86_64
 
 # Copy source code to the deployment package directory
 cp -R "$path_cwd"/"$source_code_path" "$path_cwd"/"$dist_dir_name"
+# Drop the bookkeeping files terragrunt adds to its copy of the source
+find "$path_cwd"/"$dist_dir_name" -name .terragrunt-source-manifest -delete
 # Copy the dependencies to the deployment package directory
 cp -R "$temp_dir"/* "$path_cwd"/"$dist_dir_name"
 

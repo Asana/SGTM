@@ -115,6 +115,7 @@ terraform/terraform.tfstate.backup
 terraform/.terraform.lock.hcl
 terraform/backend.tf
 terraform/lambda_dist_pkg/
+terraform/.terragrunt-cache/
 
 # virtualenv
 v-env/

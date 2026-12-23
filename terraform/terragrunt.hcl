@@ -1,3 +1,11 @@
+terraform {
+  # Copy the repo root into the terragrunt cache and run in terraform/, so the Lambda build
+  # can still read ../src and ../Pipfile
+  source = "..//terraform"
+  # Old in-place builds left packages here; copying them would overwrite the build in the cache
+  exclude_from_copy = ["terraform/lambda_dist_pkg/**", "terraform/build/**"]
+}
+
 # Should be able to use vars directly in main.tf, but can't
 # in backend configuration, so we use terragrunt for now.
 # See: https://github.com/hashicorp/terraform/issues/13022
