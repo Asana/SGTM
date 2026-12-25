@@ -113,7 +113,7 @@ class AsanaClient(object):
 
     def delete_comment(self, comment_id: str) -> None:
         validate_object_id(
-            comment_id, "AsanaClient.update_comment requires a comment_id"
+            comment_id, "AsanaClient.delete_comment requires a comment_id"
         )
         self.asana_api_client.stories.delete(comment_id)
 
@@ -188,7 +188,7 @@ def add_comment(task_id: str, comment_body: str) -> str:
 
 def get_project_custom_fields(project_id: str) -> Iterator[Dict]:
     """
-    Retrieve's the custom fields in the specified project.
+    Retrieves the custom fields in the specified project.
     """
     return AsanaClient.singleton().get_project_custom_fields(project_id)
 

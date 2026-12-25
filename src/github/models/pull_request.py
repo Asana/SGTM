@@ -17,7 +17,7 @@ import collections
 class AssigneeReason(Enum):
     NO_ASSIGNEE = "NO_ASSIGNEE"
     MULTIPLE_ASSIGNEES = "MULTIPLE_ASSIGNEES"
-    SINGLE_ASSIGNEE = "SIGNLE_ASSIGNEE"
+    SINGLE_ASSIGNEE = "SINGLE_ASSIGNEE"
 
 
 Assignee = collections.namedtuple("Assignee", "login reason")
@@ -85,7 +85,7 @@ class PullRequest(object):
             assignee = maybe_multi_assignees[0]
             logger.info(
                 "GitHub PR has multiple assignees: {} Choosing first one in"
-                " alphabetical order as as assignee: {}".format(
+                " alphabetical order as assignee: {}".format(
                     maybe_multi_assignees, assignee
                 )
             )

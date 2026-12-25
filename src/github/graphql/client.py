@@ -118,9 +118,9 @@ def get_pull_request_for_commit_id(
 def get_review_for_database_id(
     org_name: str, pull_request_id: str, review_db_id: str
 ) -> Optional[Review]:
-    """Get the PullRequestReview given a pull request and the NUMERIC id id of the review.
+    """Get the PullRequestReview given a pull request and the NUMERIC id of the review.
 
-    NOTE: `pull_request_id` and `review_db_id are DIFFERENT types of ids.
+    NOTE: `pull_request_id` and `review_db_id` are DIFFERENT types of ids.
 
     The github API has two ids for each object:
         `id`: a base64-encoded string (also known as "node_id").

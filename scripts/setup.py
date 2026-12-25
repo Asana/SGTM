@@ -52,10 +52,10 @@ def get_tf_var(var_name):
 
 
 def set_api_keys(args):
-    user_input = input("Have you ran `terraform apply` yet? (type y/n): ")
+    user_input = input("Have you run `terraform apply` yet? (type y/n): ")
     if user_input != "y":
         print(
-            "Operation cancelled: Run set up your infrastructure with terraform first"
+            "Operation cancelled: Set up your infrastructure with terraform first"
         )
         return
 
